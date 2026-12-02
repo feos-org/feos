@@ -48,6 +48,7 @@ pets = []
 saftvrqmie = []
 saftvrmie = ["association"]
 multiparameter = []
+cubic = ["association"]
 rayon = ["dep:rayon", "ndarray/rayon", "feos-core/rayon", "feos-dft?/rayon"]
 all_models = [
     "dft",
@@ -58,7 +59,8 @@ all_models = [
     "pets",
     "saftvrqmie",
     "saftvrmie",
-    "multiparameter"
+    "multiparameter",
+    "cubic"
 ]
 
 [[bench]]

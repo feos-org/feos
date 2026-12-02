@@ -14,7 +14,8 @@ The `State` and `PhaseEquilibrium` objects are used to define thermodynamic cond
     EquationOfState.pcsaft
     EquationOfState.epcsaft
     EquationOfState.gc_pcsaft
-    EquationOfState.peng_robinson
+    EquationOfState.cubic
+    EquationOfState.cpa
     EquationOfState.pets
     EquationOfState.uvtheory
     EquationOfState.saftvrmie

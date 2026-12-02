@@ -3,6 +3,8 @@
 This directory contains files with parameters for different models for ideal gas heat capacities.
 The files named according to the pattern `NameYear.json` correspond to published parameters. The corresponding publication is provided in the [`literature.bib`](literature.bib) file.
 
+Publications often identify substances incompletely, e.g. by name only. Missing identifiers (CAS number, SMILES, InChI) may have been added from other sources, so errors cannot be ruled out. **Please check identifiers and parameters carefully before you use them.**
+
 ## DIPPR correlations
 
 The parameters published in the DIPPR database itself are not publicly available. If you have a valid license, contact us to obtain a compatible input file.
