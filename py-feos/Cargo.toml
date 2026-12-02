@@ -52,6 +52,7 @@ pets = ["feos/pets"]
 saftvrqmie = ["feos/saftvrqmie"]
 saftvrmie = ["feos/saftvrmie"]
 multiparameter = ["feos/multiparameter"]
+cubic = ["feos/cubic"]
 # All parallelism is gated behind this feature. Not active for emscripten wheel.
 rayon = ["dep:rayon", "ndarray/rayon", "feos-core/rayon", "feos-dft?/rayon"]
 # Loading parameters from a sqlite database. Not active for emscripten wheel.
@@ -72,7 +73,8 @@ all_models = [
     "pets",
     "saftvrqmie",
     "saftvrmie",
-    "multiparameter"
+    "multiparameter",
+    "cubic"
 ]
 # Features for native Python wheel, including parallelism.
 wheel = [

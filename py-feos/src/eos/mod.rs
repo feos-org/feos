@@ -15,6 +15,8 @@ use std::sync::Arc;
 type Quot<T1, T2> = <T1 as Div<T2>>::Output;
 
 mod constructors;
+#[cfg(feature = "cubic")]
+mod cubic;
 #[cfg(feature = "epcsaft")]
 mod epcsaft;
 #[cfg(feature = "gc_pcsaft")]
