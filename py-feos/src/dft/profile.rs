@@ -106,6 +106,26 @@ macro_rules! impl_profile {
                 self.0.profile.external_potential().clone().into_dyn()
             }
 
+            /// Temperature derivative of the external potential (None: temperature-independent).
+            ///
+            /// Set it if the external potential depends on temperature (e.g., a free energy
+            /// averaged over orientations); it then enters all temperature derivatives,
+            /// e.g., the enthalpy of adsorption. Same shape as `external_potential`.
+            #[getter]
+            fn get_external_potential_dt(&self) -> Option<Entropy<ArrayD<f64>>> {
+                self.0.profile.external_potential_dt().map(|d| d.into_dyn())
+            }
+
+            #[setter]
+            fn set_external_potential_dt(&mut self, dv_dt: Option<Entropy<ArrayD<f64>>>) -> PyResult<()> {
+                use feos_core::ReferenceSystem as _;
+                let dv_dt = dv_dt
+                    .map(|d| d.into_reduced().into_dimensionality().map(Entropy::from_reduced))
+                    .transpose()
+                    .map_err(|e| PyFeosError::from(feos_core::FeosError::Error(e.to_string())))?;
+                Ok(self.0.profile.set_external_potential_dt(dv_dt.as_ref()).map_err(PyFeosError::from)?)
+            }
+
             #[getter]
             fn get_solver_log(&self) -> PyDFTSolverLog {
                 PyDFTSolverLog(self.0.profile.solver_log.clone())

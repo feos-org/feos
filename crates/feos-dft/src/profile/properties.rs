@@ -199,9 +199,12 @@ where
     ) -> FeosResult<EntropyDensity<Array<f64, D>>> {
         let temperature = Dual64::from(self.temperature.into_reduced()).derivative();
         let helmholtz_energy_density = self.helmholtz_energy_density(temperature, contributions)?;
-        Ok(EntropyDensity::from_reduced(
-            helmholtz_energy_density.mapv(|f| -f.eps),
-        ))
+        let mut entropy_density = helmholtz_energy_density.mapv(|f| -f.eps);
+        // a temperature-dependent external potential contributes -rho dV/dT
+        if let Some(dv_dt) = &self.external_potential_dt {
+            entropy_density -= &(dv_dt * &self.density.to_reduced()).sum_axis(Axis(0));
+        }
+        Ok(EntropyDensity::from_reduced(entropy_density))
     }
 
     /// Calculate the entropy $S$.
@@ -223,8 +226,13 @@ where
         let density = self.density.to_reduced();
         let helmholtz_energy_density =
             self.helmholtz_energy_density(temperature_dual, contributions)?;
+        // external field: rho (V - T dV/dT) (= rho V for a temperature-independent potential)
+        let u_ext = match &self.external_potential_dt {
+            None => self.external_potential.clone(),
+            Some(dv_dt) => &self.external_potential - dv_dt,
+        };
         let internal_energy_density = helmholtz_energy_density.mapv(|f| f.re - f.eps * temperature)
-            + (&self.external_potential * density).sum_axis(Axis(0)) * temperature;
+            + (&u_ext * density).sum_axis(Axis(0)) * temperature;
         Ok(Pressure::from_reduced(internal_energy_density))
     }
 

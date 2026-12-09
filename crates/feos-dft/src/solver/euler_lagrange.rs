@@ -211,9 +211,8 @@ where
             Array::zeros(ln_x.raw_dim())
         };
 
-        // external potential (beta V, scaled from the temperature of the profile) and chain length
-        let ratio = N::from(self.temperature.to_reduced()) / t;
-        dfdrho += &tape.constant(self.external_potential.mapv(|v| ratio * v));
+        // external potential (beta V at the temperature t) and chain length
+        dfdrho += &tape.constant(self.reduced_external_potential(t));
         for (mut df, &m) in dfdrho.outer_iter_mut().zip(self.functional.m().iter()) {
             df.mapv_inplace(|df| df / m);
         }

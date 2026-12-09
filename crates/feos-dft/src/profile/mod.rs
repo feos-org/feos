@@ -3,9 +3,9 @@ use crate::convolver::Convolver;
 use crate::functional::HelmholtzEnergyFunctional;
 use crate::geometry::Grid;
 use crate::solver::{DFTSolver, DFTSolverLog};
-use feos_core::{FeosResult, ReferenceSystem, State};
+use feos_core::{FeosError, FeosResult, ReferenceSystem, State};
 use nalgebra::{DVector, Dyn, U1};
-use ndarray::{Array, Array1, ArrayBase, Axis as Axis_nd, Data, Dimension, Ix0, IxDyn};
+use ndarray::{Array, Array1, ArrayBase, Axis as Axis_nd, Data, Dimension, Ix0, IxDyn, Zip};
 use num_dual::DualNum;
 use quantity::{_Volume, Density, Energy, Entropy, Length, Moles, Quantity, Temperature, Volume};
 use std::ops::{Add, MulAssign};
@@ -68,6 +68,9 @@ pub struct DFTProfile<D: Dimension, F> {
     pub density: Density<Array<f64, D::Larger>>,
     pub specification: DFTSpecification,
     pub external_potential: Array<f64, D::Larger>,
+    /// Temperature derivative of the external potential (reduced), if the external potential
+    /// depends on temperature; `None` (default) for a temperature-independent external potential.
+    pub external_potential_dt: Option<Array<f64, D::Larger>>,
     pub non_bonded_fractions: Array<f64, D::Larger>,
     pub association_convolver: Option<Arc<dyn Convolver<f64, D>>>,
     pub association_kernel_convolver: Option<Arc<dyn Convolver<f64, D>>>,
@@ -75,6 +78,23 @@ pub struct DFTProfile<D: Dimension, F> {
 }
 
 impl<D: Dimension, F> DFTProfile<D, F> {
+    /// Reduced external potential $\beta V_i^\mathrm{ext}$ at the (dual) temperature `temperature`
+    /// for temperature derivatives. Without `external_potential_dt`, $V_i^\mathrm{ext}$ is constant;
+    /// with it, $V_i^\mathrm{ext}(T)=V_i^\mathrm{ext}(T_0)+(T-T_0)\frac{\partial V_i^\mathrm{ext}}{\partial T}$
+    /// (exact for first derivatives at the temperature $T_0$ of the profile).
+    pub(crate) fn reduced_external_potential<N: DualNum<Primitive = f64> + Copy>(
+        &self,
+        temperature: N,
+    ) -> Array<N, D::Larger> {
+        let ratio = N::from(self.temperature.to_reduced()) / temperature;
+        match &self.external_potential_dt {
+            None => self.external_potential.mapv(|v| ratio * v),
+            Some(dv_dt) => Zip::from(&self.external_potential)
+                .and(dv_dt)
+                .map_collect(|&v, &dv| ratio * v + (N::from(1.0) - ratio) * dv),
+        }
+    }
+
     /// Return the grid points of every axis.
     pub fn axes(&self) -> Vec<Length<Array1<f64>>> {
         self.grid
@@ -183,6 +203,7 @@ where
             density,
             specification,
             external_potential,
+            external_potential_dt: None,
             non_bonded_fractions,
             association_convolver,
             association_kernel_convolver,
@@ -223,6 +244,7 @@ where
             density: self.density.into_dyn(),
             specification: self.specification,
             external_potential: self.external_potential.into_dyn(),
+            external_potential_dt: self.external_potential_dt.map(|d| d.into_dyn()),
             non_bonded_fractions: self.non_bonded_fractions.into_dyn(),
             association_convolver,
             association_kernel_convolver,
@@ -254,6 +276,53 @@ where
     /// Return the external potential in SI units.
     pub fn external_potential(&self) -> Energy<Array<f64, D::Larger>> {
         Entropy::from_reduced(self.external_potential.clone()) * self.temperature
+    }
+
+    /// Return the temperature derivative of the external potential in SI units, if set.
+    pub fn external_potential_dt(&self) -> Option<Entropy<Array<f64, D::Larger>>> {
+        self.external_potential_dt
+            .clone()
+            .map(Entropy::from_reduced)
+    }
+
+    /// Set the temperature derivative of the external potential $\frac{\partial V_i^\mathrm{ext}}{\partial T}$
+    /// (`None`: temperature-independent external potential).
+    ///
+    /// Required for temperature derivatives (e.g., enthalpies of adsorption) if the external
+    /// potential depends on temperature, e.g., if it is a free energy averaged over the
+    /// orientations of a molecule. The density profile itself is not affected. Values where the
+    /// external potential is capped are ignored.
+    pub fn set_external_potential_dt(
+        &mut self,
+        dv_dt: Option<&Entropy<Array<f64, D::Larger>>>,
+    ) -> FeosResult<()> {
+        let Some(dv_dt) = dv_dt else {
+            self.external_potential_dt = None;
+            return Ok(());
+        };
+        let mut dv_dt = dv_dt.to_reduced();
+        if dv_dt.shape() != self.external_potential.shape() {
+            return Err(FeosError::Error(format!(
+                "external_potential_dt has shape {:?}, the external potential {:?}",
+                dv_dt.shape(),
+                self.external_potential.shape()
+            )));
+        }
+        Zip::from(&mut dv_dt)
+            .and(&self.external_potential)
+            .for_each(|d, &v| {
+                if v >= MAX_POTENTIAL {
+                    *d = 0.0
+                }
+            });
+        if dv_dt.iter().any(|d| !d.is_finite()) {
+            return Err(FeosError::Error(
+                "external_potential_dt is not finite where the external potential is not capped"
+                    .into(),
+            ));
+        }
+        self.external_potential_dt = Some(dv_dt);
+        Ok(())
     }
 }
 
