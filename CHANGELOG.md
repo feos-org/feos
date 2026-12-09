@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Added `external_potential_dt` to DFT profiles: the temperature derivative of a temperature-dependent external potential (e.g., a free energy averaged over orientations). It enters all temperature derivatives (`drho_dt_p`, `drho_dt_n`, enthalpies of adsorption, Henry coefficients, entropy and internal energy); without it, the external potential is treated as temperature-independent as before.
 
 ## [0.11.0](https://github.com/feos-org/feos/releases/tag/v0.11.0) - 2026-11-18
 ### Added

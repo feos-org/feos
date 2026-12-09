@@ -209,9 +209,7 @@ where
                 "Henry coefficients can only be calculated for spherical and heterosegmented molecules!"
             )
         };
-        let pot = (self.profile.external_potential.mapv(N::from)
-            * self.profile.temperature.to_reduced())
-        .mapv(|v| v / temperature);
+        let pot = self.profile.reduced_external_potential(temperature);
         let exp_pot = pot.mapv(|v| (-v).exp());
         let functional_contributions = self.profile.functional.contributions();
         let weight_functions: Vec<WeightFunctionInfo<N>> = functional_contributions
