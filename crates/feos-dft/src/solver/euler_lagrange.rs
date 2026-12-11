@@ -10,7 +10,6 @@ use super::newton::NonlinearSystem;
 use super::tape::{Evaluate, Tape};
 use crate::Convolver;
 use crate::association::ContactValues;
-use crate::profile::MAX_POTENTIAL;
 use crate::{AssociationFunctional, DFTProfile, DFTSpecification, HelmholtzEnergyFunctional};
 use feos_core::{FeosError, FeosResult, ReferenceSystem};
 use ndarray::{Array, Array1, ArrayView, Axis, Dimension, Slice, Zip, arr1, concatenate};
@@ -91,8 +90,8 @@ where
         rows: &mut Array<N, D::Larger>,
     ) {
         rows.iter_mut()
-            .zip(self.external_potential.iter())
-            .filter(|&(_, &p)| p >= MAX_POTENTIAL)
+            .zip(self.external_potential_mask.iter())
+            .filter(|&(_, &masked)| masked)
             .for_each(|(r, _)| *r = N::zero());
     }
 
@@ -138,6 +137,7 @@ where
         self.euler_lagrange_dual(
             tape,
             self.temperature.to_reduced(),
+            self.effective_external_potential.clone(),
             self.convolver.as_ref(),
             self.association_convolver.as_deref(),
             self.association_kernel_convolver.as_deref(),
@@ -153,6 +153,7 @@ where
         &self,
         tape: &mut T,
         temperature: N,
+        reduced_external_potential: Array<N, D::Larger>,
         convolver: &dyn Convolver<N, D>,
         association_convolver: Option<&dyn Convolver<N, D>>,
         kernel_convolver: Option<&dyn Convolver<N, D>>,
@@ -211,9 +212,8 @@ where
             Array::zeros(ln_x.raw_dim())
         };
 
-        // external potential (beta V, scaled from the temperature of the profile) and chain length
-        let ratio = N::from(self.temperature.to_reduced()) / t;
-        dfdrho += &tape.constant(self.external_potential.mapv(|v| ratio * v));
+        // orientation-averaged external potential (beta V_eff) and chain length
+        dfdrho += &tape.constant(reduced_external_potential);
         for (mut df, &m) in dfdrho.outer_iter_mut().zip(self.functional.m().iter()) {
             df.mapv_inplace(|df| df / m);
         }

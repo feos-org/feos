@@ -5,9 +5,9 @@ use crate::geometry::Grid;
 use crate::solver::{DFTSolver, DFTSolverLog};
 use feos_core::{FeosResult, ReferenceSystem, State};
 use nalgebra::{DVector, Dyn, U1};
-use ndarray::{Array, Array1, ArrayBase, Axis as Axis_nd, Data, Dimension, Ix0, IxDyn};
+use ndarray::{Array, Array1, ArrayBase, Axis as Axis_nd, Data, Dimension, Ix0, IxDyn, Zip};
 use num_dual::DualNum;
-use quantity::{_Volume, Density, Energy, Entropy, Length, Moles, Quantity, Temperature, Volume};
+use quantity::{_Volume, Density, Energy, Length, Moles, Quantity, Temperature, Volume};
 use std::ops::{Add, MulAssign};
 use std::sync::Arc;
 
@@ -67,7 +67,9 @@ pub struct DFTProfile<D: Dimension, F> {
     pub temperature: Temperature,
     pub density: Density<Array<f64, D::Larger>>,
     pub specification: DFTSpecification,
-    pub external_potential: Array<f64, D::Larger>,
+    pub external_potential: Array<f64, <D::Larger as Dimension>::Larger>,
+    pub effective_external_potential: Array<f64, D::Larger>,
+    pub external_potential_mask: Array<bool, D::Larger>,
     pub non_bonded_fractions: Array<f64, D::Larger>,
     pub association_convolver: Option<Arc<dyn Convolver<f64, D>>>,
     pub association_kernel_convolver: Option<Arc<dyn Convolver<f64, D>>>,
@@ -103,11 +105,12 @@ where
     /// Create a new density profile.
     ///
     /// If no external potential is specified, it is set to 0.
+    #[expect(clippy::type_complexity)]
     pub fn new(
         grid: Grid,
         functional: &F,
         temperature: Temperature,
-        external_potential: Option<&Energy<Array<f64, D::Larger>>>,
+        external_potential: Option<&Energy<Array<f64, <D::Larger as Dimension>::Larger>>>,
         density: InitialDensity<D>,
         specification: DFTSpecification,
     ) -> Self {
@@ -117,33 +120,59 @@ where
             functional.convolvers(&grid, t);
 
         // initialize external potential
-        let external_potential = external_potential.map_or_else(
+        let mut external_potential = external_potential.map_or_else(
             || {
-                let mut n_grid = vec![functional.component_index().len()];
+                let mut n_grid = vec![1, functional.component_index().len()];
                 grid.axes()
                     .iter()
                     .for_each(|&ax| n_grid.push(ax.grid.len()));
                 Array::zeros(n_grid).into_dimensionality().unwrap()
             },
-            |e| {
-                let mut external_potential = e.to_reduced() / t;
-                external_potential.map_inplace(|x| {
-                    if *x > MAX_POTENTIAL {
-                        *x = MAX_POTENTIAL
-                    }
-                });
-                external_potential
-            },
+            |e| e.to_reduced(),
         );
+
+        // Cap the external potential of every orientation at βV/m = MAX_POTENTIAL.
+        let m = functional.m();
+        let mut external_potential_mask =
+            Array::from_elem(external_potential.index_axis(Axis_nd(0), 0).raw_dim(), true);
+        for mut orientation in external_potential.outer_iter_mut() {
+            for ((mut potential, mut mask), &m) in orientation
+                .outer_iter_mut()
+                .zip(external_potential_mask.outer_iter_mut())
+                .zip(m.iter())
+            {
+                let max_potential = m * MAX_POTENTIAL * t;
+                Zip::from(&mut potential)
+                    .and(&mut mask)
+                    .for_each(|v, mask| {
+                        if *v >= max_potential {
+                            *v = max_potential
+                        } else {
+                            *mask = false
+                        }
+                    });
+            }
+        }
+
+        // orientation-averaged external potential at the temperature of the profile
+        let effective_external_potential = external_potential
+            .mapv(|v| (-v / t).exp())
+            .mean_axis(Axis_nd(0))
+            .unwrap()
+            .mapv(|b| -b.ln());
 
         // initialize density
         let density = match density {
             InitialDensity::Density(density) => density,
             InitialDensity::Bulk(partial_density) => {
-                let exp_dfdrho = (-&external_potential).mapv(f64::exp);
+                // ideal-gas solution of the Euler-Lagrange equation: exp(-βV_eff/m) per segment
+                let mut exp_dfdrho = effective_external_potential.clone();
+                for (mut exp_dfdrho, &m) in exp_dfdrho.outer_iter_mut().zip(m.iter()) {
+                    exp_dfdrho.mapv_inplace(|v| (-v / m).exp());
+                }
                 let mut bonds = functional.bond_integrals(t, &exp_dfdrho, convolver.as_ref());
                 bonds *= &exp_dfdrho;
-                let mut density = Array::zeros(external_potential.raw_dim());
+                let mut density = Array::zeros(bonds.raw_dim());
                 let bulk_density = functional.segment_densities(&partial_density.into_reduced());
                 for (s, &rho) in bulk_density.iter().enumerate() {
                     density
@@ -169,7 +198,7 @@ where
                 .solve()
             }
             _ => {
-                let mut dim = external_potential.raw_dim();
+                let mut dim = density.raw_dim();
                 dim[0] = 0;
                 Array::zeros(dim)
             }
@@ -183,6 +212,8 @@ where
             density,
             specification,
             external_potential,
+            effective_external_potential,
+            external_potential_mask,
             non_bonded_fractions,
             association_convolver,
             association_kernel_convolver,
@@ -195,10 +226,11 @@ where
     /// The density is initialized based on the bulk state and the external
     /// potential. The specification is set to `ChemicalPotential` and needs
     /// to be overriden after this call if something else is required.
+    #[expect(clippy::type_complexity)]
     pub fn from_bulk(
         grid: Grid,
         bulk: &State<F>,
-        external_potential: Option<&Energy<Array<f64, D::Larger>>>,
+        external_potential: Option<&Energy<Array<f64, <D::Larger as Dimension>::Larger>>>,
     ) -> Self {
         Self::new(
             grid,
@@ -223,6 +255,8 @@ where
             density: self.density.into_dyn(),
             specification: self.specification,
             external_potential: self.external_potential.into_dyn(),
+            effective_external_potential: self.effective_external_potential.into_dyn(),
+            external_potential_mask: self.external_potential_mask.into_dyn(),
             non_bonded_fractions: self.non_bonded_fractions.into_dyn(),
             association_convolver,
             association_kernel_convolver,
@@ -252,8 +286,22 @@ where
     }
 
     /// Return the external potential in SI units.
-    pub fn external_potential(&self) -> Energy<Array<f64, D::Larger>> {
-        Entropy::from_reduced(self.external_potential.clone()) * self.temperature
+    pub fn external_potential(&self) -> Energy<Array<f64, <D::Larger as Dimension>::Larger>> {
+        Energy::from_reduced(self.external_potential.clone())
+    }
+
+    /// Orientation-averaged reduced potential βV_eff = -ln<exp(-V/T)>_Ω of every segment at an
+    /// arbitrary (dual) temperature.
+    pub(crate) fn reduced_external_potential<N: DualNum<Primitive = f64> + Copy>(
+        &self,
+        temperature: N,
+    ) -> Array<N, D::Larger> {
+        let t_inv = temperature.recip();
+        self.external_potential
+            .mapv(|v| (t_inv * -v).exp())
+            .mean_axis(Axis_nd(0))
+            .unwrap()
+            .mapv(|b| -b.ln())
     }
 }
 
