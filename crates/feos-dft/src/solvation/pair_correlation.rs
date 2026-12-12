@@ -38,7 +38,9 @@ impl<F: HelmholtzEnergyFunctional + PairPotential> PairCorrelation<F> {
 
         // calculate external potential
         let t = bulk.temperature.to_reduced();
-        let external_potential = dft.pair_potential(test_particle, &axis.grid, t);
+        let external_potential = dft
+            .pair_potential(test_particle, &axis.grid, t)
+            .insert_axis(Axis(0));
         let grid = Grid::Spherical(axis);
 
         Self {

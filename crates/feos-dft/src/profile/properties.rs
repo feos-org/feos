@@ -190,6 +190,18 @@ where
         Ok(helmholtz_energy_density)
     }
 
+    /// Contribution $\sum_i\rho_i V_i^\mathrm{eff}$ of the (orientation-averaged) external
+    /// potential to the Helmholtz energy density.
+    fn external_energy_density<N: DualNumCopy<Primitive = f64>>(
+        &self,
+        temperature: N,
+    ) -> Array<N, D> {
+        let v_eff = self
+            .reduced_external_potential(temperature)
+            .mapv(|beta_v| beta_v * temperature);
+        (v_eff * self.density.to_reduced()).sum_axis(Axis(0))
+    }
+
     /// Calculate the entropy density $s(\mathbf{r})$.
     ///
     /// Untested with heterosegmented functionals.
@@ -198,7 +210,8 @@ where
         contributions: Contributions,
     ) -> FeosResult<EntropyDensity<Array<f64, D>>> {
         let temperature = Dual64::from(self.temperature.into_reduced()).derivative();
-        let helmholtz_energy_density = self.helmholtz_energy_density(temperature, contributions)?;
+        let helmholtz_energy_density = self.helmholtz_energy_density(temperature, contributions)?
+            + self.external_energy_density(temperature);
         Ok(EntropyDensity::from_reduced(
             helmholtz_energy_density.mapv(|f| -f.eps),
         ))
@@ -220,11 +233,10 @@ where
     ) -> FeosResult<Pressure<Array<f64, D>>> {
         let temperature = self.temperature.into_reduced();
         let temperature_dual = Dual64::from(temperature).derivative();
-        let density = self.density.to_reduced();
-        let helmholtz_energy_density =
-            self.helmholtz_energy_density(temperature_dual, contributions)?;
-        let internal_energy_density = helmholtz_energy_density.mapv(|f| f.re - f.eps * temperature)
-            + (&self.external_potential * density).sum_axis(Axis(0)) * temperature;
+        let helmholtz_energy_density = self
+            .helmholtz_energy_density(temperature_dual, contributions)?
+            + self.external_energy_density(temperature_dual);
+        let internal_energy_density = helmholtz_energy_density.mapv(|f| f.re - f.eps * temperature);
         Ok(Pressure::from_reduced(internal_energy_density))
     }
 
@@ -314,6 +326,7 @@ where
         let (residual, _) = self.euler_lagrange_dual(
             &mut Evaluate,
             t_dual,
+            self.reduced_external_potential(t_dual),
             convolver.as_ref(),
             association_convolver.as_deref(),
             kernel_convolver.as_deref(),
