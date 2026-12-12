@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Added cubic equations of state (SRK and PR) behind the `cubic` feature. The constants Ωa and Ωb are computed exactly from the model parameters. Alpha functions are either generalized correlations or use component-specific parameters.
+- Added cubic plus association (CPA) equations of state behind the `cubic` feature: SRK or PR with the Soave alpha function and Wertheim's association term, using the Carnahan-Starling (original CPA) or simplified (sCPA) radial distribution function.
+- Added tc-PR and tc-RK parameters for 1770 and 1768 substances (Piña-Martinez et al., 2022) in `parameters/cubic`.
+- Added `EquationOfState.cubic` and `EquationOfState.cpa` to Python. All model options (cubic model, alpha function, mixing rule, volume translation, radial distribution function, cross-association rule) have to be given explicitly.
+
+### Removed
+- Removed `EquationOfState.peng_robinson` from Python. Use `EquationOfState.cubic(parameters, model="pr", alpha="pr76", mixing="vdw", volume_translation="none")`, which accepts the same parameter files (results differ by about 1e-5 because Ωa and Ωb are no longer rounded).
 
 ## [0.11.0](https://github.com/feos-org/feos/releases/tag/v0.11.0) - 2026-11-18
 ### Added

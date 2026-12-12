@@ -1,4 +1,3 @@
-use feos_core::cubic::PengRobinson;
 use feos_core::*;
 #[cfg(feature = "dft")]
 use feos_derive::{FunctionalContribution, HelmholtzEnergyFunctionalDyn};
@@ -35,8 +34,13 @@ pub enum ResidualModel {
     #[implement(molar_weight)]
     GcPcSaft(feos::gc_pcsaft::GcPcSaft),
 
-    #[implement(molar_weight, parameter_info)]
-    PengRobinson(PengRobinson),
+    #[cfg(feature = "cubic")]
+    #[implement(molar_weight)]
+    Cubic(feos::cubic::Cubic),
+
+    #[cfg(feature = "cubic")]
+    #[implement(molar_weight)]
+    Cpa(feos::cubic::cpa::Cpa),
 
     #[implement(molar_weight)]
     Python(crate::user_defined::PyResidual),

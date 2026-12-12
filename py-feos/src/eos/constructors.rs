@@ -4,32 +4,12 @@ use crate::parameter::{PyGcParameters, PyParameters};
 use crate::residual::ResidualModel;
 use crate::user_defined::{PyIdealGas, PyResidual};
 use feos::ideal_gas::{Dippr, Joback};
-use feos_core::cubic::PengRobinson;
 use feos_core::*;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
 #[pymethods]
 impl PyEquationOfState {
-    /// Peng-Robinson equation of state.
-    ///
-    /// Parameters
-    /// ----------
-    /// parameters : PengRobinsonParameters
-    ///     The parameters of the PR equation of state to use.
-    ///
-    /// Returns
-    /// -------
-    /// EquationOfState
-    ///     The PR equation of state that can be used to compute thermodynamic
-    ///     states.
-    #[staticmethod]
-    pub fn peng_robinson(parameters: PyParameters) -> PyResult<Self> {
-        let residual = ResidualModel::PengRobinson(PengRobinson::new(parameters.try_convert()?));
-        let ideal_gas = vec![IdealGasModel::NoModel; residual.components()];
-        Ok(Self(Arc::new(EquationOfState::new(ideal_gas, residual))))
-    }
-
     /// Residual Helmholtz energy model from a Python class.
     ///
     /// Parameters
