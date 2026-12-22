@@ -66,7 +66,7 @@ impl PyHelmholtzEnergyFunctional {
     /// fmt_version: FMTVersion, optional
     ///     The specific variant of the FMT term. Defaults to FMTVersion.WhiteBear
     /// association_version: AssociationVersion, optional
-    ///     The version of the association functional. Defaults to AssociationVersion.ISaft
+    ///     The version of the association functional. Defaults to AssociationVersion.YuWu
     /// max_eta : float, optional
     ///     Maximum packing fraction. Defaults to 0.5.
     /// max_iter_cross_assoc : unsigned integer, optional
@@ -80,7 +80,7 @@ impl PyHelmholtzEnergyFunctional {
     #[cfg(feature = "gc_pcsaft")]
     #[staticmethod]
     #[pyo3(
-        signature = (parameters, fmt_version=PyFMTVersion::WhiteBear, association_version=PyAssociationVersion::ISaft, max_eta=0.5, max_iter_cross_assoc=50, tol_cross_assoc=1e-10)
+        signature = (parameters, fmt_version=PyFMTVersion::WhiteBear, association_version=PyAssociationVersion::YuWu, max_eta=0.5, max_iter_cross_assoc=50, tol_cross_assoc=1e-10)
     )]
     fn gc_pcsaft(
         parameters: PyGcParameters,
