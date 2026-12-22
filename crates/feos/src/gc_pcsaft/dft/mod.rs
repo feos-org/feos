@@ -37,7 +37,7 @@ impl GcPcSaftFunctional {
         Self::with_options(
             parameters,
             FMTVersion::WhiteBear,
-            AssociationVersion::ISaft,
+            AssociationVersion::YuWu,
             GcPcSaftOptions::default(),
         )
     }
