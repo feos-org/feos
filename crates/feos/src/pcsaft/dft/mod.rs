@@ -37,7 +37,7 @@ impl PcSaftFunctional {
         Self::with_options(
             parameters,
             FMTVersion::WhiteBear,
-            AssociationVersion::ISaft,
+            AssociationVersion::YuWu,
             PcSaftOptions::default(),
         )
     }
