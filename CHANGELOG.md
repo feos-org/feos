@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `Parameters::subset` keeps explicit binary association records instead of silently replacing them with the combining rule. This affected Henry's law constants in mixed solvents (`State::henrys_law_constant`) and all other uses of subsets with more than one component. [#419](https://github.com/feos-org/feos/pull/419)
 
+### Packaging
+- Updated `itertools` dependency to 0.16 and `rusqlite` dependency to 0.44. [#419](https://github.com/feos-org/feos/pull/419)
+
 ## [0.11.1](https://github.com/feos-org/feos/releases/tag/v0.11.1) - 2026-12-22
 ### Fixed
 - Changed the default association functional back to `YuWu` to be compatible with older releases.
