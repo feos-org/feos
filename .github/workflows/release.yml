@@ -27,7 +27,7 @@ jobs:
           path: dist
 
   macos-x86_64:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -48,13 +48,14 @@ jobs:
           name: wheel-macos-x86_64
           path: dist
   macos-aarch64:
-    runs-on: macos-15
+    # Cross-compiled on Intel because arm64 runners are often unavailable. Python has to match the runner.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: 3.14
-          architecture: arm64
+          architecture: x64
       - name: Build wheels - aarch64
         uses: PyO3/maturin-action@v1
         with:
@@ -160,6 +161,7 @@ jobs:
   release-crates-io:
     name: Release crates.io
     runs-on: ubuntu-latest
+    needs: [linux, windows, macos-x86_64, macos-aarch64, emscripten]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

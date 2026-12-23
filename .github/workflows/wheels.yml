@@ -1,9 +1,15 @@
 name: Build Wheels
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main, development]
+  workflow_dispatch:
+
+# A new push to a pull request cancels its outdated run. All other runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# Windows and macOS wheels are only built for release branches (`release-*`) and manual runs.
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -25,7 +31,8 @@ jobs:
           name: wheel-linux-x86_64
           path: dist
   macos-x86_64:
-    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-')
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -45,13 +52,15 @@ jobs:
           name: wheel-macos-x86_64
           path: dist
   macos-aarch64:
-    runs-on: macos-15
+    # Cross-compiled on Intel because arm64 runners are often unavailable. Python has to match the runner.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-')
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: 3.14
-          architecture: arm64
+          architecture: x64
       - name: Build wheels - aarch64
         uses: PyO3/maturin-action@v1
         with:
@@ -65,6 +74,7 @@ jobs:
           name: wheel-aarch64-apple-darwin
           path: dist
   windows:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
