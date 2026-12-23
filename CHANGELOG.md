@@ -5,14 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.12.0](https://github.com/feos-org/feos/releases/tag/v0.12.0) - 2026-12-23
 ### Added
-- Added cubic equations of state (SRK and PR) behind the `cubic` feature. The constants Ωa and Ωb are computed exactly from the model parameters. Alpha functions are either generalized correlations or use component-specific parameters.
-- Added cubic plus association (CPA) equations of state behind the `cubic` feature: SRK or PR with the Soave alpha function and Wertheim's association term, using the Carnahan-Starling (original CPA) or simplified (sCPA) radial distribution function.
-- Added tc-PR and tc-RK parameters for 1770 and 1768 substances (Piña-Martinez et al., 2022) in `parameters/cubic`.
-- Added `EquationOfState.cubic` and `EquationOfState.cpa` to Python. All model options (cubic model, alpha function, mixing rule, volume translation, radial distribution function, cross-association rule) have to be given explicitly.
+- Added cubic equations of state (SRK and PR) behind the `cubic` feature. The constants Ωa and Ωb are computed exactly from the model parameters. Alpha functions are either generalized correlations or use component-specific parameters. [#415](https://github.com/feos-org/feos/pull/415)
+- Added cubic plus association (CPA) equations of state behind the `cubic` feature: SRK or PR with the Soave alpha function and Wertheim's association term, using the Carnahan-Starling (original CPA) or simplified (sCPA) radial distribution function. [#415](https://github.com/feos-org/feos/pull/415)
+- Added tc-PR and tc-RK parameters for 1770 and 1768 substances (Piña-Martinez et al., 2022) in `parameters/cubic`. [#415](https://github.com/feos-org/feos/pull/415)
+- Added `EquationOfState.cubic` and `EquationOfState.cpa` to Python. All model options (cubic model, alpha function, mixing rule, volume translation, radial distribution function, cross-association rule) have to be given explicitly. [#415](https://github.com/feos-org/feos/pull/415)
+
+### Changed
+- Rebuilt the ideal gas parameters of Burkhardt et al. (2025) in `parameters/ideal_gas/burkhardt2025.json` with the gas constant used in FeOs (heat capacities change by a relative 1.6e-5) and with corrected, consistent identifiers. Names, SMILES, and InChIs of some substances changed. [#413](https://github.com/feos-org/feos/pull/413)
 
 ### Removed
-- Removed `EquationOfState.peng_robinson` from Python. Use `EquationOfState.cubic(parameters, model="pr", alpha="pr76", mixing="vdw", volume_translation="none")`, which accepts the same parameter files (results differ by about 1e-5 because Ωa and Ωb are no longer rounded).
+- Removed `EquationOfState.peng_robinson` from Python. Use `EquationOfState.cubic(parameters, model="pr", alpha="pr76", mixing="vdw", volume_translation="none")`, which accepts the same parameter files (results differ by about 1e-5 because Ωa and Ωb are no longer rounded). [#415](https://github.com/feos-org/feos/pull/415)
+
+### Fixed
+- `Parameters::subset` keeps explicit binary association records instead of silently replacing them with the combining rule. This affected Henry's law constants in mixed solvents (`State::henrys_law_constant`) and all other uses of subsets with more than one component. [#419](https://github.com/feos-org/feos/pull/419)
+
+### Packaging
+- Updated `itertools` dependency to 0.16 and `rusqlite` dependency to 0.44. [#419](https://github.com/feos-org/feos/pull/419)
 
 ## [0.11.1](https://github.com/feos-org/feos/releases/tag/v0.11.1) - 2026-12-22
 ### Fixed
