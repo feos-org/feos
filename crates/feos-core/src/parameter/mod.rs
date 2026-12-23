@@ -537,7 +537,14 @@ impl<P: Clone, B: Clone, A: CombiningRule<P> + Clone> Parameters<P, B, A> {
                 let id1 = comp_map.get(&br.id1);
                 let id2 = comp_map.get(&br.id2);
                 id1.and_then(|&id1| {
-                    id2.map(|&id2| BinaryRecord::new(id1, id2, br.model_record.clone()))
+                    id2.map(|&id2| {
+                        BinaryRecord::with_association(
+                            id1,
+                            id2,
+                            br.model_record.clone(),
+                            br.association_sites.clone(),
+                        )
+                    })
                 })
             })
             .collect();
@@ -956,5 +963,55 @@ impl<P: Clone, B: Clone, A: CombiningRule<P> + Clone, Bo: Clone, C: GroupCount +
             bond_records,
         )
         .unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    struct Strength(f64);
+
+    impl CombiningRule<()> for Strength {
+        fn combining_rule(_: &(), _: &(), i: &Self, j: &Self) -> Self {
+            Self(0.5 * (i.0 + j.0))
+        }
+    }
+
+    fn pure_record(site: &str, strength: f64) -> PureRecord<(), Strength> {
+        let site = AssociationRecord::with_id(site.into(), Some(Strength(strength)), 1.0, 1.0, 0.0);
+        PureRecord::with_association(Identifier::default(), 1.0, (), vec![site])
+    }
+
+    fn binary_record(id1: usize, id2: usize) -> BinaryRecord<usize, f64, Strength> {
+        let sites = BinaryAssociationRecord::with_id("b".into(), "c".into(), Strength(10.0));
+        BinaryRecord::with_association(id1, id2, Some(0.1), vec![sites])
+    }
+
+    fn association(parameters: &Parameters<(), f64, Strength>) -> Vec<(usize, usize, f64)> {
+        let binary_ab = parameters.association.binary_ab.iter();
+        binary_ab
+            .map(|ab| (ab.id1, ab.id2, ab.model_record.0))
+            .collect()
+    }
+
+    /// Explicit binary association records must not be replaced by the combining rule.
+    #[test]
+    fn subset_keeps_binary_association_records() -> FeosResult<()> {
+        let [a, b, c] = [("a", 1.0), ("b", 2.0), ("c", 3.0)].map(|(s, p)| pure_record(s, p));
+        let ternary = Parameters::new(vec![a, b.clone(), c.clone()], vec![binary_record(1, 2)])?;
+
+        let subset = ternary.subset(&[1, 2]);
+        let direct = Parameters::new(vec![b, c], vec![binary_record(0, 1)])?;
+        assert_eq!(association(&subset), association(&direct));
+        assert_eq!(subset.binary[0].model_record, 0.1);
+
+        // changing the order of the components
+        assert_eq!(
+            association(&ternary.subset(&[2, 1])),
+            [(0, 0, 3.0), (0, 1, 10.0), (1, 0, 10.0), (1, 1, 2.0)]
+        );
+        Ok(())
     }
 }

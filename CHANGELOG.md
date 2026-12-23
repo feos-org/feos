@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - Removed `EquationOfState.peng_robinson` from Python. Use `EquationOfState.cubic(parameters, model="pr", alpha="pr76", mixing="vdw", volume_translation="none")`, which accepts the same parameter files (results differ by about 1e-5 because Ωa and Ωb are no longer rounded). [#415](https://github.com/feos-org/feos/pull/415)
 
+### Fixed
+- `Parameters::subset` keeps explicit binary association records instead of silently replacing them with the combining rule. This affected Henry's law constants in mixed solvents (`State::henrys_law_constant`) and all other uses of subsets with more than one component. [#419](https://github.com/feos-org/feos/pull/419)
+
 ## [0.11.1](https://github.com/feos-org/feos/releases/tag/v0.11.1) - 2026-12-22
 ### Fixed
 - Changed the default association functional back to `YuWu` to be compatible with older releases.
