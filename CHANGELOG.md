@@ -6,7 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Fixed
-- Corrected the ideal gas heat capacities of 3-methylpentane, cis-2-butene, trans-2-butene, and trideuteroammonia in `parameters/ideal_gas/poling2000.json`, and the names of five dimethylpyridines and cycloheptane that did not belong to their CAS numbers.
+- Corrected the ideal gas heat capacities of 3-methylpentane, cis-2-butene, trans-2-butene, and trideuteroammonia in `parameters/ideal_gas/poling2000.json`, and the names of five dimethylpyridines and cycloheptane that did not belong to their CAS numbers. [#421](https://github.com/feos-org/feos/pull/421)
 
 ## [0.12.0](https://github.com/feos-org/feos/releases/tag/v0.12.0) - 2026-12-23
 ### Added
