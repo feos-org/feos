@@ -86,7 +86,8 @@ impl<F: HelmholtzEnergyFunctional + FluidParameters> SolvationProfile<F> {
             sigma_ss,
             epsilon_ss,
             cutoff_radius,
-        )?;
+        )?
+        .insert_axis(Axis(0));
 
         let grid = Grid::Cartesian3(x, y, z);
 

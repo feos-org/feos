@@ -125,7 +125,9 @@ impl PyGrid {
 /// bulk : State
 ///     The (initial) bulk state in equilibrium with the pore.
 /// external_potential : SIArray
-///     The external potential used to model wall-fluid interactions.
+///     The external potential used to model wall-fluid interactions,
+///     either with shape (segments, grid...) or, for orientation-dependent
+///     potentials, (orientations, segments, grid...).
 /// density : SIArray, optional
 ///     The initial density distribution.
 /// specification : PoreSpecification
@@ -151,14 +153,16 @@ impl PyPoreProfile {
         external_potential: Energy<ArrayD<f64>>,
         density: Option<Density<ArrayD<f64>>>,
         specification: PyPoreSpecification,
-    ) -> Self {
-        Self(PoreProfile::new(
+    ) -> PyResult<Self> {
+        let external_potential =
+            super::external_potential_with_orientations(external_potential, &grid.0, &bulk.0.eos)?;
+        Ok(Self(PoreProfile::new(
             grid.0,
             &bulk.0,
             &external_potential,
             density.as_ref(),
             specification.0,
-        ))
+        )))
     }
 
     #[getter]
@@ -311,7 +315,7 @@ impl PyPore1D {
     }
 
     #[getter]
-    fn get_external_potential(&self) -> Energy<Array2<f64>> {
+    fn get_external_potential(&self) -> Energy<Array3<f64>> {
         self.0.external_potential.clone()
     }
 

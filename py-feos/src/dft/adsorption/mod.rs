@@ -4,11 +4,13 @@ use crate::eos::{PyComposition, PyEquationOfState};
 use crate::error::PyFeosError;
 use crate::ideal_gas::IdealGasModel;
 use crate::residual::ResidualModel;
-use feos_core::EquationOfState;
+use feos_core::{EquationOfState, ReferenceSystem};
 use feos_dft::adsorption::Adsorption;
+use feos_dft::{Grid, HelmholtzEnergyFunctional};
 use nalgebra::DMatrix;
 use ndarray::*;
 use numpy::*;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use quantity::*;
 use std::sync::Arc;
@@ -18,6 +20,38 @@ mod pore;
 
 pub use external_potential::PyExternalPotential;
 pub use pore::{PyGrid, PyPore1D, PyPoreProfile, PyPoreSpecification};
+
+/// Bring an external potential passed from Python into the layout
+/// (orientations, segments, grid...) used by feos-dft.
+///
+/// Potentials without an orientation axis, (segments, grid...), are treated as a single
+/// orientation. Any other shape raises a `ValueError` instead of a panic in the solver.
+fn external_potential_with_orientations(
+    external_potential: Energy<ArrayD<f64>>,
+    grid: &Grid,
+    functional: &impl HelmholtzEnergyFunctional,
+) -> PyResult<Energy<ArrayD<f64>>> {
+    let n_segments = functional.component_index().len();
+    let grid_shape: Vec<usize> = grid.axes().iter().map(|axis| axis.grid.len()).collect();
+    let mut potential = external_potential.into_reduced();
+    let input_shape = potential.shape().to_vec();
+    if potential.ndim() == grid_shape.len() + 1 {
+        potential.insert_axis_inplace(Axis(0));
+    }
+    let shape = potential.shape();
+    if shape.len() != grid_shape.len() + 2 || shape[1] != n_segments || shape[2..] != grid_shape {
+        let expected = std::iter::once(n_segments)
+            .chain(grid_shape)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(PyValueError::new_err(format!(
+            "The external potential has shape {input_shape:?}, expected (segments, grid...) = \
+             ({expected}) or (orientations, segments, grid...) = (n, {expected})."
+        )));
+    }
+    Ok(Energy::from_reduced(potential))
+}
 
 /// Container structure for adsorption isotherms.
 #[pyclass(name = "Adsorption")]
@@ -40,7 +74,9 @@ impl PyAdsorption {
     /// grid : Grid
     ///     The grid on which the density is calculated.
     /// external_potential : SIArray
-    ///     The external potential used to model wall-fluid interactions.
+    ///     The external potential used to model wall-fluid interactions,
+    ///     either with shape (segments, grid...) or, for orientation-dependent
+    ///     potentials, (orientations, segments, grid...).
     /// composition : float | SINumber | numpy.ndarray[float] | SIArray1 | list[float], optional
     ///     The composition of the mixture.
     /// solver: DFTSolver, optional
@@ -67,7 +103,7 @@ impl PyAdsorption {
                 temperature,
                 &pressure,
                 &grid.0,
-                &external_potential,
+                &external_potential_with_orientations(external_potential, &grid.0, &functional.0)?,
                 composition.unwrap_or_default(),
                 solver.map(|s| s.0).as_ref(),
             )
@@ -90,7 +126,9 @@ impl PyAdsorption {
     /// grid : Grid
     ///     The grid on which the density is calculated.
     /// external_potential : SIArray
-    ///     The external potential used to model wall-fluid interactions.
+    ///     The external potential used to model wall-fluid interactions,
+    ///     either with shape (segments, grid...) or, for orientation-dependent
+    ///     potentials, (orientations, segments, grid...).
     /// composition : float | SINumber | numpy.ndarray[float] | SIArray1 | list[float], optional
     ///     The composition of the mixture.
     /// solver: DFTSolver, optional
@@ -117,7 +155,7 @@ impl PyAdsorption {
                 temperature,
                 &pressure,
                 &grid.0,
-                &external_potential,
+                &external_potential_with_orientations(external_potential, &grid.0, &functional.0)?,
                 composition.unwrap_or_default(),
                 solver.map(|s| s.0).as_ref(),
             )
@@ -143,7 +181,9 @@ impl PyAdsorption {
     /// grid : Grid
     ///     The grid on which the density is calculated.
     /// external_potential : SIArray
-    ///     The external potential used to model wall-fluid interactions.
+    ///     The external potential used to model wall-fluid interactions,
+    ///     either with shape (segments, grid...) or, for orientation-dependent
+    ///     potentials, (orientations, segments, grid...).
     /// composition : float | SINumber | numpy.ndarray[float] | SIArray1 | list[float], optional
     ///     The composition of the mixture.
     /// solver: DFTSolver, optional
@@ -170,7 +210,7 @@ impl PyAdsorption {
                 temperature,
                 &pressure,
                 &grid.0,
-                &external_potential,
+                &external_potential_with_orientations(external_potential, &grid.0, &functional.0)?,
                 composition.unwrap_or_default(),
                 solver.map(|s| s.0).as_ref(),
             )
@@ -193,7 +233,9 @@ impl PyAdsorption {
     /// grid : Grid
     ///     The grid on which the density is calculated.
     /// external_potential : SIArray
-    ///     The external potential used to model wall-fluid interactions.
+    ///     The external potential used to model wall-fluid interactions,
+    ///     either with shape (segments, grid...) or, for orientation-dependent
+    ///     potentials, (orientations, segments, grid...).
     /// composition : float | SINumber | numpy.ndarray[float] | SIArray1 | list[float], optional
     ///     The composition of the mixture.
     /// solver: DFTSolver, optional
@@ -232,7 +274,7 @@ impl PyAdsorption {
                 p_min,
                 p_max,
                 &grid.0,
-                &external_potential,
+                &external_potential_with_orientations(external_potential, &grid.0, &functional.0)?,
                 composition.unwrap_or_default(),
                 solver.map(|s| s.0).as_ref(),
                 (max_iter, tol, verbosity.map(|v| v.into())).into(),

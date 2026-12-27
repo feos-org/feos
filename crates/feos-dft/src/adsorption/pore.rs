@@ -28,7 +28,7 @@ pub type HenryCoefficient<T> = Quantity<T, _HenryCoefficient>;
 
 /// Parameters required to specify a 1D pore.
 pub struct Pore1D {
-    pub external_potential: Energy<Array2<f64>>,
+    pub external_potential: Energy<Array3<f64>>,
     pub pore_size: Length,
     pub grid: Grid,
 }
@@ -51,7 +51,8 @@ impl Pore1D {
         };
 
         let external_potential =
-            external_potential_1d(pore_size, &external_potential, functional, &axis);
+            external_potential_1d(pore_size, &external_potential, functional, &axis)
+                .insert_axis(Axis(0));
 
         let grid = Grid::new_1d(axis);
 
@@ -61,6 +62,7 @@ impl Pore1D {
             grid,
         }
     }
+
     pub fn initialize<F: HelmholtzEnergyFunctional + FluidParameters>(
         &self,
         bulk: &State<F>,
@@ -80,11 +82,12 @@ impl Pore1D {
     pub fn pore_volume(&self) -> FeosResult<Volume> {
         let bulk = State::new_pure(&&Helium, 298.0 * KELVIN, Density::from_reduced(1.0))?;
         let pore = self.initialize(&bulk, None, PoreSpecification::ChemicalPotential)?;
+        let t = pore.profile.temperature.to_reduced();
         let pot = Dimensionless::from_reduced(
             pore.profile
                 .external_potential
-                .index_axis(Axis(0), 0)
-                .mapv(|v| (-v).exp()),
+                .slice(s![0, 0, ..])
+                .mapv(|v| (-v / t).exp()),
         );
         Ok(pore.profile.integrate(&pot))
     }
@@ -120,7 +123,7 @@ where
     pub fn new(
         grid: Grid,
         bulk: &State<F>,
-        external_potential: &Energy<Array<f64, D::Larger>>,
+        external_potential: &Energy<Array<f64, <D::Larger as Dimension>::Larger>>,
         density: Option<&Density<Array<f64, D::Larger>>>,
         specification: PoreSpecification,
     ) -> Self {
@@ -209,10 +212,13 @@ where
                 "Henry coefficients can only be calculated for spherical and heterosegmented molecules!"
             )
         };
-        let pot = (self.profile.external_potential.mapv(N::from)
-            * self.profile.temperature.to_reduced())
-        .mapv(|v| v / temperature);
-        let exp_pot = pot.mapv(|v| (-v).exp());
+        let t_inv = temperature.recip();
+        let exp_pot = self
+            .profile
+            .external_potential
+            .mapv(|v| (t_inv * -v).exp())
+            .mean_axis(Axis_nd(0))
+            .unwrap();
         let functional_contributions = self.profile.functional.contributions();
         let weight_functions: Vec<WeightFunctionInfo<N>> = functional_contributions
             .into_iter()
