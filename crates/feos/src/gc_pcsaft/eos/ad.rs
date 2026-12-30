@@ -1,5 +1,5 @@
 use super::dispersion::{A0, A1, A2, B0, B1, B2};
-use super::polar::{AD, BD, CD};
+use super::polar::{AD, BD, CD, pade};
 use feos_core::{Residual, StateHD};
 use nalgebra::{Const, SMatrix, SVector};
 use num_dual::DualNum;
@@ -403,10 +403,7 @@ impl<D: DualNum<Primitive = f64> + Copy, const N: usize> Residual<Const<N>, D>
         }
         phi2 *= PI;
         phi3 *= PI_SQ_43;
-        let mut dipole = phi2 * phi2 / (phi2 - phi3);
-        if dipole.re().is_nan() {
-            dipole = phi2
-        }
+        let dipole = pade(phi2, phi3);
 
         f("gc-PC-SAFT", hs + hc + disp + dipole)
     }
@@ -450,7 +447,7 @@ pub mod test {
     use crate::gc_pcsaft::{GcPcSaft, GcPcSaftParameters as GcPcSaftEosParameters, GcPcSaftRecord};
     use approx::assert_relative_eq;
     use feos_core::parameter::{ChemicalRecord, SegmentRecord};
-    use feos_core::{Contributions::Total, FeosResult, State};
+    use feos_core::{Contributions::Total, FeosResult, Residual, State};
     use nalgebra::{dvector, vector};
     use quantity::{KELVIN, KILO, METER, MOL};
     use std::collections::HashMap;
@@ -487,6 +484,20 @@ pub mod test {
         bonds.insert(["CH2", "CH3"], 1.0);
         let params = GcPcSaftADParameters::from_groups([&groups], [&bonds]);
         Ok((params, eos))
+    }
+
+    #[test]
+    fn test_third_virial_coefficient() -> FeosResult<()> {
+        let (_, eos) = gcpcsaft()?;
+        let t = 300.0 * KELVIN;
+        // limit of low density
+        let (rho, unit) = (0.1, METER.powi::<3>() / MOL);
+        let b = ((&eos).second_virial_coefficient(t, dvector![1.0])? / unit).into_value();
+        let c = ((&eos).third_virial_coefficient(t, dvector![1.0])? / unit / unit).into_value();
+        let state = State::new(&&eos, t, rho / unit, dvector![1.0])?;
+        let limit = (state.compressibility(Total) - 1.0 - b * rho) / (rho * rho);
+        assert_relative_eq!(c, limit, max_relative = 1e-3);
+        Ok(())
     }
 
     #[test]

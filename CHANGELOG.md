@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- Fixed Henry's law constants for mixtures of dipolar and quadrupolar components and third virial coefficients of polar components in PC-SAFT and gc-PC-SAFT. [#422](https://github.com/feos-org/feos/pull/422)
 
 ## [0.12.0](https://github.com/feos-org/feos/releases/tag/v0.12.0) - 2026-12-23
 ### Added

@@ -1,5 +1,5 @@
 use super::dispersion::{A0, A1, A2, B0, B1, B2};
-use super::polar::{AD, BD, CD};
+use super::polar::{AD, BD, CD, pade};
 use feos_core::{Residual, StateHD, ad::ParametersAD};
 use nalgebra::{SVector, U2};
 use num_dual::{DualNum, DualVec, jacobian};
@@ -233,12 +233,7 @@ fn dipoles<D: DualNum<Primitive = f64> + Copy>(
         + mu_term2.powi(3) / sigma222 * j3_222)
         * (-PI_SQ_43);
 
-    let mut polar = phi2 * phi2 / (phi2 - phi3);
-    if polar.re().is_nan() {
-        polar = phi2
-    }
-
-    polar
+    pade(phi2, phi3)
 }
 
 fn association<D: DualNum<Primitive = f64> + Copy>(
@@ -512,8 +507,11 @@ pub mod test {
     };
     use approx::assert_relative_eq;
     use feos_core::parameter::{AssociationRecord, PureRecord};
-    use feos_core::{Contributions::Total, DensityInitialization, FeosResult, State};
-    use nalgebra::{dvector, vector};
+    use feos_core::{
+        Contributions::Total, DensityInitialization, FeosResult, Residual, State, StateHD,
+    };
+    use nalgebra::{U2, dvector, vector};
+    use num_dual::{Dual3, third_derivative};
     use quantity::{BAR, KELVIN, KILO, METER, MOL};
 
     pub fn pcsaft_binary() -> FeosResult<(PcSaftBinary<f64, 8>, PcSaft)> {
@@ -539,6 +537,43 @@ pub mod test {
             PcSaftParameters::new_binary(records, Some(PcSaftBinaryRecord::new(kij)), vec![])?;
         let eos = PcSaft::new(params_feos);
         Ok((PcSaftBinary::new(params, kij), eos))
+    }
+
+    /// Up to 3rd order in the density of a dipolar solute at infinite dilution.
+    #[test]
+    fn test_dipolar_solute() -> FeosResult<()> {
+        let params = [[2.0, 3.6, 210.0, 0.0], [2.7, 3.3, 230.0, 2.9]];
+        let records = params.map(|[m, sigma, epsilon_k, mu]| {
+            let record = PcSaftRecord::new(m, sigma, epsilon_k, mu, 0.0, None, None, None);
+            PureRecord::new(Default::default(), 0.0, record)
+        });
+        let eos = PcSaft::new(PcSaftParameters::new_binary(records, None, vec![])?);
+        let eos_ad = PcSaftBinary::new(params, 0.0);
+        let derivatives = |rho2: f64| {
+            let (a, da, d2a, d3a) = third_derivative(
+                |rho2| {
+                    let [t, rho1] = [300.0, 0.01].map(Dual3::from);
+                    let state = StateHD::new_density(t, dvector![rho1, rho2]);
+                    (&eos).reduced_residual_helmholtz_energy_density(&state)
+                },
+                rho2,
+            );
+            let (a_ad, da_ad, d2a_ad, d3a_ad) = third_derivative(
+                |rho2| {
+                    let [t, rho1] = [300.0, 0.01].map(Dual3::from);
+                    let state = StateHD::new_density(t, vector![rho1, rho2]);
+                    let eos = Residual::<U2, f64>::lift::<Dual3<f64>>(&eos_ad);
+                    eos.reduced_residual_helmholtz_energy_density(&state)
+                },
+                rho2,
+            );
+            [(a, a_ad), (da, da_ad), (d2a, d2a_ad), (d3a, d3a_ad)]
+        };
+        for ((a, a_ad), (limit, _)) in derivatives(0.0).into_iter().zip(derivatives(1e-9)) {
+            assert_relative_eq!(a, limit, max_relative = 1e-5);
+            assert_relative_eq!(a_ad, limit, max_relative = 1e-5);
+        }
+        Ok(())
     }
 
     #[test]
