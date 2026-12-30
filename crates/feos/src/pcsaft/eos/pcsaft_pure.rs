@@ -80,10 +80,10 @@ fn helmholtz_energy_density_non_assoc<D: DualNum<Primitive = f64> + Copy>(
         }
     }
 
-    // mu is factored out of these expressions to deal with the case where mu=0
-    let phi2 = -density * density * j1 / s3 * PI;
-    let phi3 = -density * density * density * j2 / s3 * PI_SQ_43;
-    let dipole = phi2 * phi2 * mu2 * mu2 / (phi2 - phi3 * mu2);
+    // mu and density are factored out of these expressions to deal with the case where one is 0
+    let phi2 = -j1 / s3 * PI;
+    let phi3 = -density * j2 / s3 * PI_SQ_43;
+    let dipole = (density * phi2 * mu2).powi(2) / (phi2 - phi3 * mu2);
 
     (hs + hc + disp + dipole, [eta, eta_m1])
 }
@@ -241,6 +241,26 @@ pub mod test {
         let eos = PcSaft::new(params);
         let params = [m, sigma, epsilon_k, mu, kappa_ab, epsilon_k_ab, na, nb];
         Ok((PcSaftPure(params), eos))
+    }
+
+    #[test]
+    fn test_third_virial_coefficient() -> FeosResult<()> {
+        let (eos_ad, eos) = pcsaft()?;
+        let t = 300.0 * KELVIN;
+        let c_ad = eos_ad.third_virial_coefficient(t, vector![1.0])?;
+        // limit of low density, with the general model
+        let (rho, unit) = (0.01, METER.powi::<3>() / MOL);
+        let b = ((&eos).second_virial_coefficient(t, dvector![1.0])? / unit).into_value();
+        let c = ((&eos).third_virial_coefficient(t, dvector![1.0])? / unit / unit).into_value();
+        let state = State::new(&&eos, t, rho / unit, dvector![1.0])?;
+        let limit = (state.compressibility(Total) - 1.0 - b * rho) / (rho * rho);
+        assert_relative_eq!(
+            (c_ad / unit / unit).into_value(),
+            limit,
+            max_relative = 1e-3
+        );
+        assert_relative_eq!(c, limit, max_relative = 1e-3);
+        Ok(())
     }
 
     #[test]

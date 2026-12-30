@@ -56,6 +56,19 @@ fn triplet_integral_ijk<D: DualNum<Primitive = f64> + Copy>(mijk1: f64, mijk2: f
         .sum()
 }
 
+/// Padé approximation $\frac{\phi_2^2}{\phi_2-\phi_3}$.
+///
+/// Without polar molecules or at zero density it is 0 / 0. There, $\phi_2+\phi_3$ is the limit if
+/// $\phi_3$ is of higher order in the densities than $\phi_2$.
+pub(super) fn pade<D: DualNum<Primitive = f64> + Copy>(phi2: D, phi3: D) -> D {
+    let result = phi2 * phi2 / (phi2 - phi3);
+    if result.re().is_nan() {
+        phi2 + phi3
+    } else {
+        result
+    }
+}
+
 pub(super) struct Dipole {
     mij1: DMatrix<f64>,
     mij2: DMatrix<f64>,
@@ -169,10 +182,6 @@ impl Dipole {
         }
         phi2 *= t_inv * t_inv * PI;
         phi3 *= t_inv.powi(3) * PI_SQ_43;
-        let mut result = phi2 * phi2 / (phi2 - phi3);
-        if result.re().is_nan() {
-            result = phi2
-        }
-        result
+        pade(phi2, phi3)
     }
 }

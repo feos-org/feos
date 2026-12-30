@@ -98,3 +98,73 @@ fn test_residual_chemical_potential_contributions() -> Result<(), Box<dyn Error>
     }
     Ok(())
 }
+
+const POLAR: [(&str, &str); 4] = [
+    ("acetone", "../../parameters/pcsaft/gross2006.json"),
+    ("dimethyl ether", "../../parameters/pcsaft/gross2006.json"),
+    (
+        "carbon dioxide",
+        "../../parameters/pcsaft/gross2005_literature.json",
+    ),
+    (
+        "chlorine",
+        "../../parameters/pcsaft/gross2005_literature.json",
+    ),
+];
+
+fn polar(components: &[&str]) -> Result<PcSaft, Box<dyn Error>> {
+    let files: Vec<_> = components
+        .iter()
+        .map(|c| *POLAR.iter().find(|(name, _)| name == c).unwrap())
+        .map(|(name, file)| (vec![name], file))
+        .collect();
+    Ok(PcSaft::new(PcSaftParameters::from_multiple_json(
+        &files,
+        None,
+        IdentifierOption::Name,
+    )?))
+}
+
+/// Without any dipolar (or any quadrupolar) molecules, the dipole-quadrupole term is 0 / 0.
+#[test]
+fn test_henrys_law_constant_dipole_quadrupole() -> Result<(), Box<dyn Error>> {
+    let t = 280.0 * KELVIN;
+    let x = 1e-8;
+    for (solutes, solvent) in [
+        (["acetone", "dimethyl ether"], "carbon dioxide"),
+        (["carbon dioxide", "chlorine"], "acetone"),
+    ] {
+        let eos = Arc::new(polar(&[solutes[0], solutes[1], solvent])?);
+        let h = State::henrys_law_constant(&eos, t, &dvector![0.0, 0.0, 1.0])?;
+        for (i, solute) in solutes.into_iter().enumerate() {
+            let eos = Arc::new(polar(&[solute, solvent])?);
+            let z = dvector![x, 1.0 - x];
+            let vle = PhaseEquilibrium::bubble_point(&eos, t, &z, None, None, Default::default())?;
+            let h_lim = vle.vapor().pressure(Contributions::Total) * vle.vapor().molefracs[0] / x;
+            assert_relative_eq!(h[i], h_lim, max_relative = 1e-6);
+        }
+    }
+    Ok(())
+}
+
+/// At zero density, all polar terms are 0 / 0.
+#[test]
+fn test_third_virial_coefficient_polar() -> Result<(), Box<dyn Error>> {
+    let unit = METER.powi::<3>() / MOL;
+    let t = 300.0 * KELVIN;
+    let rho = 0.1;
+    let x = dvector![0.2, 0.3, 0.1, 0.4];
+    let mixture = polar(&POLAR.map(|(name, _)| name))?;
+    let mut systems = vec![(mixture, x)];
+    for (name, _) in POLAR {
+        systems.push((polar(&[name])?, dvector![1.0]));
+    }
+    for (eos, x) in &systems {
+        let b = (eos.second_virial_coefficient(t, x)? / unit).into_value();
+        let c = (eos.third_virial_coefficient(t, x)? / unit / unit).into_value();
+        let state = State::new(&eos, t, rho / unit, x)?;
+        let z = state.compressibility(Contributions::Total);
+        assert_relative_eq!(c, (z - 1.0 - b * rho) / (rho * rho), max_relative = 1e-3);
+    }
+    Ok(())
+}

@@ -178,6 +178,19 @@ fn triplet_factor(i: usize, j: usize, k: usize) -> f64 {
     }
 }
 
+/// Padé approximation $\frac{\phi_2^2}{\phi_2-\phi_3}$.
+///
+/// Without polar molecules or at zero density it is 0 / 0. There, $\phi_2+\phi_3$ is the limit if
+/// $\phi_3$ is of higher order in the densities than $\phi_2$.
+pub(super) fn pade<D: DualNum<Primitive = f64> + Copy>(phi2: D, phi3: D) -> D {
+    let result = phi2 * phi2 / (phi2 - phi3);
+    if result.re().is_nan() {
+        phi2 + phi3
+    } else {
+        result
+    }
+}
+
 /// Dipole contribution. Everything that only depends on the parameters is
 /// precomputed in [Dipole::new].
 pub struct Dipole {
@@ -267,11 +280,7 @@ impl Dipole {
         let t_inv2 = t_inv * t_inv;
         phi2 *= t_inv2 * PI;
         phi3 *= t_inv2 * t_inv * PI_SQ_43;
-        let mut result = phi2 * phi2 / (phi2 - phi3);
-        if result.re().is_nan() {
-            result = phi2
-        }
-        result
+        pade(phi2, phi3)
     }
 }
 
@@ -365,11 +374,7 @@ impl Quadrupole {
         let t_inv2 = t_inv * t_inv;
         phi2 *= t_inv2 * (PI * 0.5625);
         phi3 *= t_inv2 * t_inv * (PI * PI * 0.5625);
-        let mut result = phi2 * phi2 / (phi2 - phi3);
-        if result.re().is_nan() {
-            result = phi2
-        }
-        result
+        pade(phi2, phi3)
     }
 }
 
@@ -478,48 +483,73 @@ impl DipoleQuadrupole {
         let eta2 = eta * eta;
         let etas = [D::one(), eta, eta2, eta2 * eta, eta2 * eta2];
 
-        let mut phi2 = D::zero();
-        let mut phi3 = D::zero();
-        for i in 0..p.ndipole {
-            let di = p.dipole_comp[i];
-            for j in 0..p.nquadpole {
-                let qj = p.quadpole_comp[j];
-                phi2 -= rho[di]
-                    * rho[qj]
-                    * self.f2[(i, j)]
-                    * pair_integral_ij(
-                        self.mdq1[(i, j)],
-                        self.mdq2[(i, j)],
-                        &etas,
-                        &ADQ,
-                        &BDQ,
-                        t_inv * p.e_k_ij[(di, qj)],
-                    );
-                for k in 0..p.ndipole {
-                    let dk = p.dipole_comp[k];
-                    phi3 += rho[di]
-                        * rho[qj]
-                        * rho[dk]
-                        * self.f3d[i][(j, k)]
-                        * triplet_integral_ijk_dq(self.mdqd[i][(j, k)], &etas, &CDQ);
+        // Densities are factored out, to get the limit if all dipoles or all quadrupoles have zero density.
+        let rho_d = |i: usize| rho[p.dipole_comp[i]];
+        let rho_q = |j: usize| rho[p.quadpole_comp[j]];
+        let pair = |i: usize, j: usize| {
+            pair_integral_ij(
+                self.mdq1[(i, j)],
+                self.mdq2[(i, j)],
+                &etas,
+                &ADQ,
+                &BDQ,
+                t_inv * p.e_k_ij[(p.dipole_comp[i], p.quadpole_comp[j])],
+            ) * -self.f2[(i, j)]
+        };
+        let triplets = |i: usize, j: usize| {
+            let mut sum = D::zero();
+            for k in 0..p.ndipole {
+                sum += rho_d(k)
+                    * self.f3d[i][(j, k)]
+                    * triplet_integral_ijk_dq(self.mdqd[i][(j, k)], &etas, &CDQ);
+            }
+            for k in 0..p.nquadpole {
+                sum += rho_q(k)
+                    * self.f3q[i][(j, k)]
+                    * triplet_integral_ijk_dq(self.mdqq[i][(j, k)], &etas, &CDQ);
+            }
+            sum
+        };
+        let t_inv2 = t_inv * t_inv;
+        let c2 = t_inv2 * (PI * 2.25);
+        let c3 = t_inv2 * t_inv * (PI * PI);
+
+        // phi2 and phi3 are of the same order in the density of the missing molecules. Their
+        // contributions are added one by one, each as if it were the only one that is missing.
+        let no_dipoles = (0..p.ndipole).all(|i| rho_d(i).re() == 0.0);
+        let no_quadrupoles = (0..p.nquadpole).all(|j| rho_q(j).re() == 0.0);
+        let mut result = D::zero();
+        if no_dipoles && !no_quadrupoles {
+            for i in 0..p.ndipole {
+                let mut phi2 = D::zero();
+                let mut phi3 = D::zero();
+                for j in 0..p.nquadpole {
+                    phi2 += rho_q(j) * pair(i, j);
+                    phi3 += rho_q(j) * triplets(i, j);
                 }
-                for k in 0..p.nquadpole {
-                    let qk = p.quadpole_comp[k];
-                    phi3 += rho[di]
-                        * rho[qj]
-                        * rho[qk]
-                        * self.f3q[i][(j, k)]
-                        * triplet_integral_ijk_dq(self.mdqq[i][(j, k)], &etas, &CDQ);
+                result += rho_d(i) * pade(phi2 * c2, phi3 * c3);
+            }
+        } else if no_quadrupoles && !no_dipoles {
+            for j in 0..p.nquadpole {
+                let mut phi2 = D::zero();
+                let mut phi3 = D::zero();
+                for i in 0..p.ndipole {
+                    phi2 += rho_d(i) * pair(i, j);
+                    phi3 += rho_d(i) * triplets(i, j);
+                }
+                result += rho_q(j) * pade(phi2 * c2, phi3 * c3);
+            }
+        } else {
+            let mut phi2 = D::zero();
+            let mut phi3 = D::zero();
+            for i in 0..p.ndipole {
+                for j in 0..p.nquadpole {
+                    let rho_ij = rho_d(i) * rho_q(j);
+                    phi2 += rho_ij * pair(i, j);
+                    phi3 += rho_ij * triplets(i, j);
                 }
             }
-        }
-
-        let t_inv2 = t_inv * t_inv;
-        phi2 *= t_inv2 * (PI * 2.25);
-        phi3 *= t_inv2 * t_inv * (PI * PI);
-        let mut result = phi2 * phi2 / (phi2 - phi3);
-        if result.re().is_nan() {
-            result = phi2
+            result = pade(phi2 * c2, phi3 * c3);
         }
         result
     }
